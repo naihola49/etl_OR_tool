@@ -10,8 +10,12 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "pandas>=3.1.2",
     "uvicorn[standard]>=0.32",
 ]
+
+[project.scripts]
+etl-pipeline = "pipeline.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*"]

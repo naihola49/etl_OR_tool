@@ -33,3 +33,31 @@ Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-deta
     - $X = p_i / (1 - d_{i-1})$
     - Set $s_i = X$. This is the update rule.
 
+## Setup
+
+Run these commands from the repository root.
+
+1. Install dependencies:
+
+```bash
+uv sync
+```
+
+2. Download the purchase-order CSV from the data link: https://catalog.data.gov/dataset/purchase-order-quantity-price-detail-for-commodity-goods-procurements
+
+3. Rename the downloaded file to `export.csv` and place it in the repository root.
+
+4. Split the snapshot into monthly sheets:
+
+```bash
+uv run python data_work/split_export.py
+```
+
+This writes one CSV per award month to `data/inbox/`, plus `data/inbox/manifest.json`.
+
+5. Rank the commodities that appear in the most months. These are the candidates for later $p_i$ and $s_{i-1}$ sheets:
+
+```bash
+uv run python data_work/top_commodities.py
+```
+
