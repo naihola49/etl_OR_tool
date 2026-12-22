@@ -2,5 +2,8 @@ data/
 pycache/
 __pycache__/
 .DS_Store
-
-
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
