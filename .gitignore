@@ -2,8 +2,10 @@ data/
 pycache/
 __pycache__/
 .DS_Store
+.venv
 .venv/
+.venv.nosync/
 *.egg-info/
 dist/
 build/
-.pytest_cache/
+.pytest_cache/ 

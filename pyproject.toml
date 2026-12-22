@@ -13,5 +13,8 @@ dependencies = [
     "uvicorn[standard]>=0.32",
 ]
 
+[project.scripts]
+etl-pipeline = "pipeline.cli:main"
+
 [tool.setuptools.packages.find]
 include = ["pipeline*"]
