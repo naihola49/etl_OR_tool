@@ -17,8 +17,9 @@ from pathlib import Path
 
 
 DATE_FORMAT = "%m/%d/%Y"
-DEFAULT_SOURCE = Path("export.csv")
-DEFAULT_OUT_DIR = Path("data/inbox")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SOURCE = REPO_ROOT / "export.csv"
+DEFAULT_OUT_DIR = REPO_ROOT / "data" / "inbox"
 
 
 def sha256_file(path: Path) -> str:
