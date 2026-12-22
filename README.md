@@ -4,6 +4,9 @@ Building ETL system and operations tool to detect margin erosion based on change
 
 The goal of this package is to keep profit margins above a set lower bound subject to changing prices. Some needed steps (assuming ETL has been completed):
 
+## Data:
+Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-detail-for-commodity-goods-procurements
+
 ## Notation
 
 - $i$: current, $i$th period, used as time index
