@@ -1,0 +1,6 @@
+data/
+pycache/
+__pycache__/
+.DS_Store
+
+
