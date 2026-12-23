@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-
 SOURCE_COLUMNS = (
     "COMMODITY",
     "QUANTITY",
