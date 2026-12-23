@@ -18,17 +18,16 @@ DATE_FORMAT = "%m/%d/%Y"
 
 def load_purchases(source: Path) -> pd.DataFrame:
     if source.is_dir():
-        frames = [
-            pd.read_csv(path, dtype=str)
-            for path in sorted(source.glob("*.csv"))
-        ]
+        frames = [pd.read_csv(path, dtype=str) for path in sorted(source.glob("*.csv"))]
         if not frames:
             raise FileNotFoundError(f"No CSV sheets found in {source}")
         frame = pd.concat(frames, ignore_index=True)
     else:
         frame = pd.read_csv(source, dtype=str)
     frame["COMMODITY"] = frame["COMMODITY"].fillna("").str.strip()
-    frame["COMMODITY_DESCRIPTION"] = frame["COMMODITY_DESCRIPTION"].fillna("").str.strip()
+    frame["COMMODITY_DESCRIPTION"] = (
+        frame["COMMODITY_DESCRIPTION"].fillna("").str.strip()
+    )
     frame["award_month"] = pd.to_datetime(
         frame["AWARD_DATE"], format=DATE_FORMAT, errors="coerce"
     ).dt.to_period("M")
@@ -40,32 +39,30 @@ def load_purchases(source: Path) -> pd.DataFrame:
 
 
 def top_commodities_by_month(frame: pd.DataFrame, limit: int = 20) -> pd.DataFrame:
+    named = frame.loc[:, ["COMMODITY", "COMMODITY_DESCRIPTION"]].copy()
+    named["COMMODITY_DESCRIPTION"] = named["COMMODITY_DESCRIPTION"].mask(
+        named["COMMODITY_DESCRIPTION"] == ""
+    )
     named = (
-        frame.groupby("COMMODITY", as_index=False)["COMMODITY_DESCRIPTION"]
-        .agg(lambda values: next((value for value in values if value), ""))
-        .rename(columns={"COMMODITY": "commodity", "COMMODITY_DESCRIPTION": "commodity_name"})
+        named.sort_values("COMMODITY_DESCRIPTION", na_position="last")
+        .drop_duplicates("COMMODITY")
+        .rename(
+            columns={
+                "COMMODITY": "commodity",
+                "COMMODITY_DESCRIPTION": "commodity_name",
+            }
+        )
     )
-    months = (
-        frame.groupby("COMMODITY")["award_month"]
-        .nunique()
-        .rename("total_months")
-        .reset_index()
-        .rename(columns={"COMMODITY": "commodity"})
-    )
-    prices = (
+    months = pd.DataFrame(
+        frame.groupby("COMMODITY", as_index=False)["award_month"].nunique()
+    ).rename(columns={"COMMODITY": "commodity", "award_month": "total_months"})
+    prices = pd.DataFrame(
         frame.loc[frame["unit_price"] > 0]
-        .groupby("COMMODITY")["unit_price"]
+        .groupby("COMMODITY", as_index=False)["unit_price"]
         .median()
-        .rename("price")
-        .reset_index()
-        .rename(columns={"COMMODITY": "commodity"})
-    )
-    row_counts = (
-        frame.groupby("COMMODITY")
-        .size()
-        .rename("row_count")
-        .reset_index()
-        .rename(columns={"COMMODITY": "commodity"})
+    ).rename(columns={"COMMODITY": "commodity", "unit_price": "price"})
+    row_counts = pd.DataFrame(frame.groupby("COMMODITY", as_index=False).size()).rename(
+        columns={"COMMODITY": "commodity", "size": "row_count"}
     )
 
     ranked = (

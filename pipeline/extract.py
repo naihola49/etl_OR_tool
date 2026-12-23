@@ -7,7 +7,8 @@ price logic belong later.
 from __future__ import annotations
 
 import csv
-from datetime import date, datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -33,7 +34,7 @@ def extract_sheet(source: str | Path, sheet_id: str) -> ExtractResult:
     if not source_path.is_file():
         raise ExtractError(f"Sheet not found: {source_path}")
 
-    extracted_at = datetime.now(timezone.utc)
+    extracted_at = datetime.now(UTC)
     records: list[ExtractedPurchaseLine] = []
     rejects: list[ExtractReject] = []
 
@@ -61,7 +62,7 @@ def extract_sheet(source: str | Path, sheet_id: str) -> ExtractResult:
     )
 
 
-def _require_columns(fieldnames: list[str] | None, source_path: Path) -> None:
+def _require_columns(fieldnames: Sequence[str] | None, source_path: Path) -> None:
     if not fieldnames:
         raise ExtractError(f"{source_path} has no header row")
 
@@ -92,7 +93,9 @@ def _parse_row(
     try:
         quantity = _parse_decimal(raw_row.get("QUANTITY"), "quantity")
         unit_price = _parse_decimal(raw_row.get("UNIT_PRICE"), "unit_price")
-        item_total_amount = _parse_decimal(raw_row.get("ITM_TOT_AM"), "item_total_amount")
+        item_total_amount = _parse_decimal(
+            raw_row.get("ITM_TOT_AM"), "item_total_amount"
+        )
         award_date = _parse_date(raw_row.get("AWARD_DATE"))
     except ValueError as exc:
         return _reject(sheet_id, source_row_number, str(exc), raw_row)
