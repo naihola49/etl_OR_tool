@@ -12,9 +12,9 @@ import csv
 import hashlib
 import json
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
+from typing import TextIO
 
 DATE_FORMAT = "%m/%d/%Y"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +44,7 @@ def split_export(source: Path, out_dir: Path) -> dict:
         stale.unlink()
 
     writers: dict[str, csv.DictWriter] = {}
-    handles: dict[str, object] = {}
+    handles: dict[str, TextIO] = {}
     row_counts: dict[str, int] = defaultdict(int)
     fieldnames: list[str] | None = None
     total_rows = 0
@@ -90,7 +90,7 @@ def split_export(source: Path, out_dir: Path) -> dict:
         "source": str(source),
         "source_sha256": sha256_file(source),
         "split_key": "AWARD_DATE month",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "sheet_count": len(sheets),
         "row_count": total_rows,
         "columns": fieldnames,
