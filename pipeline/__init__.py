@@ -8,6 +8,15 @@ from pipeline.schemas import (
     ExtractResult,
     TransformResult,
 )
+from pipeline.staging import (
+    StagingError,
+    extracted_result_path,
+    read_extract_result,
+    read_transform_result,
+    transformed_result_path,
+    write_extract_result,
+    write_transform_result,
+)
 from pipeline.transform import transform_sheet
 
 __all__ = [
@@ -15,7 +24,14 @@ __all__ = [
     "ExtractReject",
     "ExtractResult",
     "ExtractedPurchaseLine",
+    "StagingError",
     "TransformResult",
     "extract_sheet",
+    "extracted_result_path",
+    "read_extract_result",
+    "read_transform_result",
     "transform_sheet",
+    "transformed_result_path",
+    "write_extract_result",
+    "write_transform_result",
 ]

@@ -9,4 +9,7 @@ __pycache__/
 dist/
 build/
 .pytest_cache/
-.ruff_cache/ 
+.ruff_cache/
+
+# for local dev
+pipeline/cli.py
