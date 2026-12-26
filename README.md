@@ -5,6 +5,7 @@ Building ETL system and operations tool to detect margin erosion based on change
 The goal of this package is to keep profit margins above a set lower bound subject to changing prices. Some needed steps (assuming ETL has been completed):
 
 ## Data:
+
 Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-detail-for-commodity-goods-procurements
 
 ## Notation
@@ -44,9 +45,7 @@ uv sync
 ```
 
 2. Download the purchase-order CSV from the data link: https://catalog.data.gov/dataset/purchase-order-quantity-price-detail-for-commodity-goods-procurements
-
 3. Rename the downloaded file to `export.csv` and place it in the repository root.
-
 4. Split the snapshot into monthly sheets:
 
 ```bash
