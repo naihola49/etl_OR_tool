@@ -12,4 +12,4 @@ build/
 .ruff_cache/
 
 # for local dev
-pipeline/cli.py
+src/pipeline/cli.py
