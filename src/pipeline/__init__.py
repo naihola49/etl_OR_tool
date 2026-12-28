@@ -1,6 +1,7 @@
 """ETL platform package."""
 
 from pipeline.extract import extract_sheet
+from pipeline.load import LoadError, load_sheet, load_transformed_sheet
 from pipeline.schemas import (
     CommodityPrice,
     ExtractedPurchaseLine,
@@ -24,9 +25,12 @@ __all__ = [
     "ExtractReject",
     "ExtractResult",
     "ExtractedPurchaseLine",
+    "LoadError",
     "StagingError",
     "TransformResult",
     "extract_sheet",
+    "load_sheet",
+    "load_transformed_sheet",
     "extracted_result_path",
     "read_extract_result",
     "read_transform_result",

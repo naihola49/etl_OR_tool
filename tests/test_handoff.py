@@ -9,12 +9,17 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import duckdb
+
 from pipeline.extract import extract_sheet
+from pipeline.load import load_transformed_sheet
 from pipeline.schemas import ExtractedPurchaseLine
 from pipeline.staging import (
     extracted_result_path,
     read_extract_result,
+    transformed_result_path,
     write_extract_result,
+    write_transform_result,
 )
 from pipeline.transform import transform_sheet
 
@@ -227,3 +232,81 @@ def test_transform_prices_extract_json_after_the_source_csv_is_gone(
     assert len(transformed.prices) == 1
     assert transformed.prices[0].observation_count == 3
     assert transformed.prices[0].unit_price == Decimal("20.00")
+
+
+def test_load_reads_transform_json_after_earlier_artifacts_are_gone(
+    write_sheet, make_row, tmp_path
+) -> None:
+    source = write_sheet(
+        [
+            make_row(
+                COMMODITY="28586",
+                QUANTITY="2",
+                UNIT_PRICE="10.00",
+                ITM_TOT_AM="20.00",
+            ),
+            make_row(
+                COMMODITY="28586",
+                QUANTITY="1",
+                UNIT_PRICE="30.00",
+                ITM_TOT_AM="30.00",
+                PURCHASE_ORDER="PO2",
+            ),
+            make_row(
+                COMMODITY="28586",
+                QUANTITY="1",
+                UNIT_PRICE="20.00",
+                ITM_TOT_AM="20.00",
+                PURCHASE_ORDER="PO3",
+            ),
+            make_row(
+                COMMODITY="28586",
+                QUANTITY="0",
+                UNIT_OF_MEASURE="",
+                UNIT_OF_MEAS_DESC="",
+                UNIT_PRICE="0",
+                ITM_TOT_AM="192.57",
+                PURCHASE_ORDER="PO4",
+            ),
+        ]
+    )
+
+    extracted = extract_sheet(source, sheet_id="2009-10")
+    extract_path = extracted_result_path(tmp_path, "2009-10")
+    write_extract_result(extracted, extract_path)
+    source.unlink()
+
+    loaded_extract = read_extract_result(extract_path)
+    transformed = transform_sheet(loaded_extract.sheet_id, loaded_extract.records)
+    transform_path = transformed_result_path(tmp_path, "2009-10")
+    write_transform_result(transformed, transform_path)
+    extract_path.unlink()
+
+    database = tmp_path / "warehouse.duckdb"
+    loaded_transform = load_transformed_sheet(database, transform_path)
+
+    connection = duckdb.connect(str(database), read_only=True)
+    try:
+        rows = connection.execute(
+            """
+            SELECT commodity, unit_of_measure, observation_count, unit_price
+            FROM commodity_prices
+            WHERE sheet_id = ?
+            """,
+            ["2009-10"],
+        ).fetchall()
+        load_row = connection.execute(
+            """
+            SELECT excluded_count, price_count
+            FROM sheet_loads
+            WHERE sheet_id = ?
+            """,
+            ["2009-10"],
+        ).fetchone()
+    finally:
+        connection.close()
+
+    assert loaded_transform == transformed
+    assert transformed.excluded_count == 1
+    assert rows == [("28586", "EA", 3, Decimal("20.000000"))]
+    assert load_row == (1, 1)
