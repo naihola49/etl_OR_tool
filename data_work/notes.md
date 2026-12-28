@@ -13,3 +13,5 @@ extract --> JSON --> transform etc
 
 12/28:
 Extract logic: noticed that many commodities have NULL values in price, quantity and unit of measure. Deciding to drop these; when testing using CLI script, found that it drops ~9% of total commodities.
+
+Selling-decision logic comes after LOAD. Requires current prices (last month's finalized) and the new pricing sheet offered.
