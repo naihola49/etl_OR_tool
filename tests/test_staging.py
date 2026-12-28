@@ -127,6 +127,64 @@ def test_transform_can_price_a_sheet_from_extract_json_alone(
     assert priced.prices[0].observation_count == 1
 
 
+def test_converted_transform_prices_round_trip_through_json(
+    write_sheet, make_row, tmp_path: Path
+) -> None:
+    source = write_sheet(
+        [
+            make_row(
+                COMMODITY="20811",
+                QUANTITY="1",
+                UNIT_OF_MEASURE="EA",
+                UNIT_OF_MEAS_DESC="Each",
+                UNIT_PRICE="10.00",
+                ITM_TOT_AM="10.00",
+            ),
+            make_row(
+                COMMODITY="20811",
+                QUANTITY="1",
+                UNIT_OF_MEASURE="PK",
+                UNIT_OF_MEAS_DESC="Pack",
+                UNIT_PRICE="100.00",
+                ITM_TOT_AM="100.00",
+                PURCHASE_ORDER="PO2",
+            ),
+            make_row(
+                COMMODITY="75077",
+                QUANTITY="2000",
+                UNIT_OF_MEASURE="LB",
+                UNIT_OF_MEAS_DESC="Pound",
+                UNIT_PRICE="0.01",
+                ITM_TOT_AM="20.00",
+                PURCHASE_ORDER="PO3",
+            ),
+        ]
+    )
+    extracted = extract_sheet(source, sheet_id="2009-10")
+    extract_path = extracted_result_path(tmp_path, "2009-10")
+    write_extract_result(extracted, extract_path)
+    source.unlink()
+
+    loaded = read_extract_result(extract_path)
+    transformed = transform_sheet(loaded.sheet_id, loaded.records)
+    transform_path = transformed_result_path(tmp_path, "2009-10")
+    write_transform_result(transformed, transform_path)
+    priced = read_transform_result(transform_path)
+    payload = json.loads(transform_path.read_text(encoding="utf-8"))
+
+    assert [
+        (price.commodity, price.unit_of_measure, price.unit_price)
+        for price in priced.prices
+    ] == [
+        ("20811", "EA", Decimal("10.00")),
+        ("75077", "TON", Decimal("20.00")),
+    ]
+    assert payload["prices"][0]["unit_of_measure"] == "EA"
+    assert Decimal(payload["prices"][0]["unit_price"]) == Decimal("10.00")
+    assert payload["prices"][1]["unit_of_measure"] == "TON"
+    assert Decimal(payload["prices"][1]["unit_price"]) == Decimal("20.00")
+
+
 def test_read_extract_result_rejects_numeric_decimals(
     write_sheet, make_row, tmp_path: Path
 ) -> None:

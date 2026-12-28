@@ -1,7 +1,8 @@
 """Turn extracted purchase lines into one vendor price per commodity and period.
 
-A sheet is transformed after it is extracted. This function does not read
-files and does not write DuckDB.
+A sheet is transformed after it is extracted. Priceable rows are converted
+onto the commodity's standard unit when a conversion exists. This function
+does not read files and does not write DuckDB.
 """
 
 from __future__ import annotations
@@ -12,13 +13,59 @@ from decimal import Decimal
 
 from pipeline.schemas import CommodityPrice, ExtractedPurchaseLine, TransformResult
 
+# factor_to_standard: standard_unit_price = unit_price / factor
+UNIT_CONVERSIONS: dict[str, tuple[str, Decimal, str]] = {
+    "EA": ("EA", Decimal("1"), "Each"),
+    "UNIT": ("EA", Decimal("1"), "Each"),
+    "PK": ("EA", Decimal("10"), "Each"),
+    "PKG": ("EA", Decimal("10"), "Each"),
+    "BOX": ("EA", Decimal("12"), "Each"),
+    "CASE": ("EA", Decimal("24"), "Each"),
+    "BTL": ("EA", Decimal("1"), "Each"),
+    "KIT": ("EA", Decimal("1"), "Each"),
+    "RL": ("FT", Decimal("100"), "Foot"),
+    "FT": ("FT", Decimal("1"), "Foot"),
+    "LB": ("TON", Decimal("0.0005"), "Ton"),
+    "TON": ("TON", Decimal("1"), "Ton"),
+    "SACK": ("TON", Decimal("0.047"), "Ton"),
+    "CUYD": ("CUYD", Decimal("1"), "Cubic Yard"),
+    "YD": ("CUYD", Decimal("1"), "Cubic Yard"),
+    "GAL": ("GAL", Decimal("1"), "Gallon"),
+    "CYL": ("CYL", Decimal("1"), "Cylinder"),
+    "DEWR": ("DEWR", Decimal("1"), "Dewar"),
+    "LOT": ("LOT", Decimal("1"), "Lot"),
+    "DOL": ("DOL", Decimal("1"), "Dollar"),
+}
+
+COMMODITY_STANDARD_UNITS: dict[str, str] = {
+    "54523": "EA",
+    "20811": "EA",
+    "75077": "TON",
+    "75052": "TON",
+    "72582": "EA",
+    "47599": "EA",
+    "7451413": "TON",
+    "34072": "EA",
+    "4759903": "EA",
+    "20454": "EA",
+    "20710": "EA",
+    "28586": "EA",
+    "17513": "EA",
+    "20092": "EA",
+    "43042": "CYL",
+    "8857848": "TON",
+    "20464": "EA",
+}
+
 
 def transform_sheet(
     sheet_id: str,
     records: tuple[ExtractedPurchaseLine, ...],
     commodities: set[str] | None = None,
 ) -> TransformResult:
-    grouped: dict[tuple[str, str, str], list[ExtractedPurchaseLine]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str], list[tuple[ExtractedPurchaseLine, Decimal]]] = (
+        defaultdict(list)
+    )
     excluded_count = 0
 
     for record in records:
@@ -29,11 +76,8 @@ def transform_sheet(
             excluded_count += 1
             continue
         period = record.award_date.strftime("%Y-%m")
-        unit = record.unit_of_measure
-        if unit is None:
-            excluded_count += 1
-            continue
-        grouped[(period, record.commodity, unit)].append(record)
+        unit, unit_price = _standardized_price(record)
+        grouped[(period, record.commodity, unit)].append((record, unit_price))
 
     prices = [
         _commodity_price(sheet_id, period, commodity, unit, rows)
@@ -54,17 +98,42 @@ def _is_priceable(record: ExtractedPurchaseLine) -> bool:
     )
 
 
+def _standardized_price(record: ExtractedPurchaseLine) -> tuple[str, Decimal]:
+    unit = record.unit_of_measure
+    if unit is None:
+        raise ValueError("unit_of_measure is required for a priceable row")
+
+    conversion = UNIT_CONVERSIONS.get(unit)
+    standard_unit = COMMODITY_STANDARD_UNITS.get(record.commodity)
+    if conversion is None:
+        return unit, record.unit_price
+
+    converted_unit, factor, _description = conversion
+    converted_price = record.unit_price / factor
+    if standard_unit is None:
+        return unit, record.unit_price
+    if converted_unit == standard_unit or unit in {"YD", "RL"}:
+        return converted_unit, converted_price
+    return unit, record.unit_price
+
+
 def _commodity_price(
     sheet_id: str,
     period: str,
     commodity: str,
     unit: str,
-    rows: list[ExtractedPurchaseLine],
+    rows: list[tuple[ExtractedPurchaseLine, Decimal]],
 ) -> CommodityPrice:
-    descriptions = Counter(
-        row.unit_of_measure_desc for row in rows if row.unit_of_measure_desc
-    )
-    description = descriptions.most_common(1)[0][0] if descriptions else None
+    conversion = UNIT_CONVERSIONS.get(unit)
+    if conversion is not None and conversion[0] == unit:
+        description = conversion[2]
+    else:
+        descriptions = Counter(
+            record.unit_of_measure_desc
+            for record, _price in rows
+            if record.unit_of_measure_desc
+        )
+        description = descriptions.most_common(1)[0][0] if descriptions else None
     return CommodityPrice(
         sheet_id=sheet_id,
         period=period,
@@ -72,7 +141,7 @@ def _commodity_price(
         unit_of_measure=unit,
         unit_of_measure_desc=description,
         observation_count=len(rows),
-        unit_price=_median(row.unit_price for row in rows),
+        unit_price=_median(price for _record, price in rows),
     )
 
 
