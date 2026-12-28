@@ -73,6 +73,7 @@ class CommodityPrice:
     unit_of_measure_desc: str | None
     observation_count: int
     unit_price: Decimal
+    conversion_flagged: bool = False
 
 
 @dataclass(frozen=True)

@@ -70,7 +70,7 @@ def test_transform_keeps_each_unit_separate() -> None:
     ]
 
 
-def test_transform_converts_compatible_units_to_the_commodity_standard() -> None:
+def test_transform_converts_fabricated_pack_units_and_flags_them() -> None:
     result = transform_sheet(
         "2009-10",
         (
@@ -98,6 +98,7 @@ def test_transform_converts_compatible_units_to_the_commodity_standard() -> None
     assert price.unit_of_measure == "EA"
     assert price.observation_count == 3
     assert price.unit_price == Decimal("10")
+    assert price.conversion_flagged is True
 
 
 def test_transform_converts_mass_units_to_tons() -> None:
@@ -133,9 +134,10 @@ def test_transform_converts_mass_units_to_tons() -> None:
     assert price.unit_of_measure == "TON"
     assert price.observation_count == 3
     assert price.unit_price == Decimal("20")
+    assert price.conversion_flagged is True
 
 
-def test_transform_keeps_unconvertible_units_separate() -> None:
+def test_transform_converts_leftover_units_onto_the_commodity_standard() -> None:
     result = transform_sheet(
         "2009-10",
         (
@@ -147,6 +149,7 @@ def test_transform_keeps_unconvertible_units_separate() -> None:
             ),
             _line(
                 commodity="75077",
+                quantity="2",
                 unit="CUYD",
                 unit_desc="Cubic Yard",
                 price="40.00",
@@ -156,22 +159,34 @@ def test_transform_keeps_unconvertible_units_separate() -> None:
                 commodity="20811",
                 unit="DOL",
                 unit_desc="Dollar",
-                price="1",
+                price="6800",
                 row_number=4,
             ),
             _line(commodity="20811", unit="EA", price="12", row_number=5),
+            _line(
+                commodity="72582",
+                quantity="20",
+                unit="FT",
+                unit_desc="Foot",
+                price="5",
+                row_number=6,
+            ),
         ),
     )
 
+    software, radio, sand = result.prices
+    converted_cuyd_price = Decimal("40.00") / Decimal("1.4")
     assert [
-        (price.commodity, price.unit_of_measure, price.unit_price)
+        (price.commodity, price.unit_of_measure, price.conversion_flagged)
         for price in result.prices
     ] == [
-        ("20811", "DOL", Decimal("1")),
-        ("20811", "EA", Decimal("12")),
-        ("75077", "CUYD", Decimal("40.00")),
-        ("75077", "TON", Decimal("10.50")),
+        ("20811", "EA", True),
+        ("72582", "EA", True),
+        ("75077", "TON", True),
     ]
+    assert software.unit_price == Decimal("3406")
+    assert radio.unit_price == Decimal("50")
+    assert sand.unit_price == (Decimal("10.50") + converted_cuyd_price) / 2
 
 
 def test_transform_excludes_unpriced_rows_and_other_commodities() -> None:

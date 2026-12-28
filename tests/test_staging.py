@@ -166,6 +166,7 @@ def test_converted_transform_prices_round_trip_through_json(
     source.unlink()
 
     loaded = read_extract_result(extract_path)
+    extract_payload = json.loads(extract_path.read_text(encoding="utf-8"))
     transformed = transform_sheet(loaded.sheet_id, loaded.records)
     transform_path = transformed_result_path(tmp_path, "2009-10")
     write_transform_result(transformed, transform_path)
@@ -173,16 +174,33 @@ def test_converted_transform_prices_round_trip_through_json(
     payload = json.loads(transform_path.read_text(encoding="utf-8"))
 
     assert [
-        (price.commodity, price.unit_of_measure, price.unit_price)
-        for price in priced.prices
+        (record.commodity, record.unit_of_measure, record.unit_price)
+        for record in loaded.records
     ] == [
         ("20811", "EA", Decimal("10.00")),
-        ("75077", "TON", Decimal("20.00")),
+        ("20811", "PK", Decimal("100.00")),
+        ("75077", "LB", Decimal("0.01")),
+    ]
+    assert extract_payload["records"][1]["unit_of_measure"] == "PK"
+    assert extract_payload["records"][2]["unit_of_measure"] == "LB"
+    assert [
+        (
+            price.commodity,
+            price.unit_of_measure,
+            price.unit_price,
+            price.conversion_flagged,
+        )
+        for price in priced.prices
+    ] == [
+        ("20811", "EA", Decimal("10.00"), True),
+        ("75077", "TON", Decimal("20.00"), False),
     ]
     assert payload["prices"][0]["unit_of_measure"] == "EA"
     assert Decimal(payload["prices"][0]["unit_price"]) == Decimal("10.00")
+    assert payload["prices"][0]["conversion_flagged"] is True
     assert payload["prices"][1]["unit_of_measure"] == "TON"
     assert Decimal(payload["prices"][1]["unit_price"]) == Decimal("20.00")
+    assert payload["prices"][1]["conversion_flagged"] is False
 
 
 def test_read_extract_result_rejects_numeric_decimals(
