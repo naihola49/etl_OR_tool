@@ -1,0 +1,125 @@
+"""Load one transformed sheet into DuckDB.
+
+The caller passes a database path and a TransformResult, or the JSON file
+that holds that result. Load replaces the sheet's existing prices in one
+transaction so a retry does not duplicate rows.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import duckdb
+
+from pipeline.schemas import CommodityPrice, TransformResult
+from pipeline.staging import read_transform_result
+
+
+class LoadError(ValueError):
+    """Raised when a transformed sheet cannot be loaded."""
+
+
+def load_sheet(database: str | Path, result: TransformResult) -> None:
+    _validate_result(result)
+    database_path = Path(database)
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+
+    connection = duckdb.connect(str(database_path))
+    try:
+        _ensure_schema(connection)
+        connection.execute("BEGIN")
+        connection.execute(
+            "DELETE FROM commodity_prices WHERE sheet_id = ?",
+            [result.sheet_id],
+        )
+        connection.execute(
+            "DELETE FROM sheet_loads WHERE sheet_id = ?",
+            [result.sheet_id],
+        )
+        if result.prices:
+            connection.executemany(
+                """
+                INSERT INTO commodity_prices (
+                    sheet_id, period, commodity, unit_of_measure,
+                    unit_of_measure_desc, observation_count, unit_price
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                [_price_row(price) for price in result.prices],
+            )
+        connection.execute(
+            """
+            INSERT INTO sheet_loads (
+                sheet_id, excluded_count, price_count, loaded_at
+            ) VALUES (?, ?, ?, ?)
+            """,
+            [
+                result.sheet_id,
+                result.excluded_count,
+                len(result.prices),
+                datetime.now(UTC),
+            ],
+        )
+        connection.execute("COMMIT")
+    except Exception:
+        connection.execute("ROLLBACK")
+        raise
+    finally:
+        connection.close()
+
+
+def load_transformed_sheet(database: str | Path, source: str | Path) -> TransformResult:
+    result = read_transform_result(source)
+    load_sheet(database, result)
+    return result
+
+
+def _validate_result(result: TransformResult) -> None:
+    if not result.sheet_id.strip():
+        raise LoadError("sheet_id is required")
+    mismatched = [
+        price.sheet_id for price in result.prices if price.sheet_id != result.sheet_id
+    ]
+    if mismatched:
+        raise LoadError(
+            f"price sheet_id {mismatched[0]} does not match {result.sheet_id}"
+        )
+
+
+def _ensure_schema(connection: duckdb.DuckDBPyConnection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS commodity_prices (
+            sheet_id VARCHAR NOT NULL,
+            period VARCHAR NOT NULL,
+            commodity VARCHAR NOT NULL,
+            unit_of_measure VARCHAR NOT NULL,
+            unit_of_measure_desc VARCHAR,
+            observation_count INTEGER NOT NULL,
+            unit_price DECIMAL(18, 6) NOT NULL,
+            PRIMARY KEY (sheet_id, period, commodity, unit_of_measure)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sheet_loads (
+            sheet_id VARCHAR PRIMARY KEY,
+            excluded_count INTEGER NOT NULL,
+            price_count INTEGER NOT NULL,
+            loaded_at TIMESTAMP NOT NULL
+        )
+        """
+    )
+
+
+def _price_row(price: CommodityPrice) -> tuple[object, ...]:
+    return (
+        price.sheet_id,
+        price.period,
+        price.commodity,
+        price.unit_of_measure,
+        price.unit_of_measure_desc,
+        price.observation_count,
+        price.unit_price,
+    )
