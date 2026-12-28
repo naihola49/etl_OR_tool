@@ -76,6 +76,68 @@ def test_load_writes_transformed_prices(write_sheet, make_row, tmp_path: Path) -
     assert Decimal(str(unit_price)) == Decimal("20.00")
 
 
+def test_load_writes_conversion_flagged(write_sheet, make_row, tmp_path: Path) -> None:
+    source = write_sheet(
+        [
+            make_row(
+                COMMODITY="20811",
+                QUANTITY="1",
+                UNIT_OF_MEASURE="EA",
+                UNIT_OF_MEAS_DESC="Each",
+                UNIT_PRICE="10.00",
+                ITM_TOT_AM="10.00",
+            ),
+            make_row(
+                COMMODITY="20811",
+                QUANTITY="1",
+                UNIT_OF_MEASURE="PK",
+                UNIT_OF_MEAS_DESC="Pack",
+                UNIT_PRICE="100.00",
+                ITM_TOT_AM="100.00",
+                PURCHASE_ORDER="PO2",
+            ),
+            make_row(
+                COMMODITY="75077",
+                QUANTITY="2000",
+                UNIT_OF_MEASURE="LB",
+                UNIT_OF_MEAS_DESC="Pound",
+                UNIT_PRICE="0.01",
+                ITM_TOT_AM="20.00",
+                PURCHASE_ORDER="PO3",
+            ),
+        ]
+    )
+    extracted = extract_sheet(source, sheet_id="2009-10")
+    transformed = transform_sheet(extracted.sheet_id, extracted.records)
+    database = tmp_path / "warehouse.duckdb"
+
+    load_sheet(database, transformed)
+
+    connection = duckdb.connect(str(database), read_only=True)
+    try:
+        rows = connection.execute(
+            """
+            SELECT commodity, unit_of_measure, unit_price, conversion_flagged
+            FROM commodity_prices
+            WHERE sheet_id = ?
+            ORDER BY commodity, unit_of_measure
+            """,
+            ["2009-10"],
+        ).fetchall()
+    finally:
+        connection.close()
+
+    assert [
+        (commodity, unit, Decimal(str(unit_price)), bool(flagged))
+        for commodity, unit, unit_price, flagged in rows
+    ] == [
+        ("20811", "EA", Decimal("10.00"), True),
+        ("75077", "TON", Decimal("20.00"), False),
+    ]
+    assert transformed.prices[0].conversion_flagged is True
+    assert transformed.prices[1].conversion_flagged is False
+
+
 def test_load_replaces_a_sheet_on_retry(tmp_path: Path) -> None:
     database = tmp_path / "warehouse.duckdb"
     first = TransformResult(

@@ -1,6 +1,8 @@
 # Unit conversion
 
-Priceable rows for the top 20 commodities use the unit codes below. Transform currently keeps each unit as its own series. This table is the working conversion map for later unit logic.
+Extract keeps the source quantity, unit, and price. Transform converts
+priceable rows for the top commodities onto one standard unit, then takes
+the median converted unit price as `p_i`.
 
 `factor_to_standard` means:
 
@@ -9,11 +11,16 @@ standard_quantity = quantity * factor_to_standard
 standard_unit_price = unit_price / factor_to_standard
 ```
 
-Standard conversions use common US measures. Estimated conversions are marked **fabricated** and should be treated as placeholders.
+Transform currently converts `unit_price` and groups on the converted unit.
+Standard conversions use common US measures. Estimated conversions are
+marked **fabricated**, flagged on the transformed price with
+`conversion_flagged`, and should be treated as placeholders. These factors
+were chosen for this dataset and ETL ease. In a real production environment
+they would be confirmed with the business team.
 
 ## Observed units
 
-| Unit | Description | Standard unit | Factor to standard | Source | Notes |
+| Unit | Description | Intermediate unit | Factor to intermediate | Source | Notes |
 | --- | --- | --- | ---: | --- | --- |
 | EA | Each | EA | 1 | standard | Discrete item count. |
 | UNIT | Unit | EA | 1 | fabricated | Treated as the same discrete count as EA for software, computers, and network parts. |
@@ -31,14 +38,40 @@ Standard conversions use common US measures. Estimated conversions are marked **
 | CUYD | Cubic Yard | CUYD | 1 | standard | Volume. Density is needed to convert to TON. |
 | YD | Yard | CUYD | 1 | fabricated | Source rows do not say linear or cubic. Placeholder treats YD as cubic yard for sand and gravel. |
 | GAL | Gallon | GAL | 1 | standard | Volume. Density is needed to convert to mass. |
-| CYL | Cylinder | CYL | 1 | standard | Cylinder size is unknown, so cylinders stay in CYL. |
-| DEWR | Dewar | DEWR | 1 | standard | Dewar size is unknown, so dewars stay in DEWR. |
-| LOT | Lot | LOT | 1 | standard | Lot is not a physical quantity. Do not convert. |
-| DOL | Dollar | DOL | 1 | standard | Dollar is a pricing unit, not a physical quantity. Do not convert. |
+| CYL | Cylinder | CYL | 1 | standard | Cylinder size is unknown. |
+| DEWR | Dewar | DEWR | 1 | standard | Dewar size is unknown. |
+| LOT | Lot | LOT | 1 | standard | Lot is not a physical quantity. |
+| DOL | Dollar | DOL | 1 | standard | Dollar is a pricing unit, not a physical quantity. |
+
+If the intermediate unit already matches the commodity standard unit,
+transform stops there. If it does not, transform applies a leftover factor
+onto the commodity standard unit.
+
+## Leftover conversions onto the commodity standard
+
+Every leftover factor is fabricated and flagged.
+
+| Commodity standard | Source or intermediate unit | Factor to standard | Notes |
+| --- | --- | ---: | --- |
+| EA | DOL | 1 | Dollar line treated as one each. |
+| EA | LOT | 1 | One lot treated as one each. |
+| EA | GAL | 1 | One gallon container treated as one each. |
+| EA | FT | 0.1 | Placeholder assumes 10 feet = 1 each. |
+| EA | RL | 10 | Chains RL to FT at 100, then FT to EA at 0.1. |
+| TON | CUYD | 1.4 | Placeholder aggregate density, short tons per cubic yard. |
+| TON | YD | 1.4 | Chains YD to CUYD at 1, then CUYD to TON at 1.4. |
+| TON | EA | 0.025 | Placeholder assumes a 50 pound bag. |
+| TON | UNIT | 0.025 | Same 50 pound placeholder as EA. |
+| TON | LOT | 1 | One lot treated as one ton. |
+| TON | DOL | 1 | Dollar line treated as one ton. |
+| CYL | DEWR | 1 | One dewar treated as one cylinder. |
+| CYL | EA | 1 | One each treated as one cylinder. |
+| CYL | DOL | 1 | Dollar line treated as one cylinder. |
+| CYL | TON | 20 | Placeholder assumes 20 lab cylinders per short ton. |
 
 ## Top commodities and units
 
-| Rank | Commodity | Name | Priceable units | Proposed standard unit |
+| Rank | Commodity | Name | Priceable units | Standard unit |
 | ---: | --- | --- | --- | --- |
 | 1 | 54523 | Impact Tools, Air Powered | DOL, EA, PK, PKG | EA |
 | 2 | 20811 | Application Software, Microcomputer | DOL, EA, LOT, UNIT | EA |
@@ -61,10 +94,14 @@ Standard conversions use common US measures. Estimated conversions are marked **
 | 19 | 8857848 | LIME, QUICK | DOL, TON | TON |
 | 20 | 20464 | Network Components | EA, UNIT | EA |
 
+After transform, each priceable top commodity has one series on its
+standard unit.
+
 ## Conversion limits
 
-- E10, E85, and diesel have no priceable units. Every row is lump-sum.
-- `DOL` and `LOT` should stay out of physical conversion.
-- `CUYD` to `TON` and `GAL` to `TON` need a commodity density. No density is estimated here.
-- `CYL` and `DEWR` stay separate until cylinder or dewar size is known.
-- Fabricated pack, sack, roll, and yard factors are placeholders for transform experiments.
+- E10, E85, and diesel have no priceable units. Every row is lump-sum, so
+  they stay out of transform prices and scoring.
+- Commodities outside this top-commodity map keep their original units.
+- Unknown source units with no conversion stay on their original unit.
+- Fabricated pack, sack, roll, yard, density, and leftover factors are
+  placeholders for this local ETL.
