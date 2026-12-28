@@ -33,6 +33,19 @@ Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-deta
     - Solve for $X$. $d_{i-1}$ is a percentage, and $p_i$ is known so solving for one variable.
     - $X = p_i / (1 - d_{i-1})$
     - Set $s_i = X$. This is the update rule.
+- After $s_i$ is finalized, the next period uses that value as $s_i$ in the formulas above. The previous vendor price also rolls forward, so $p_{i-1}$ is last period's $p_i$.
+
+## Price template
+
+The algorithm reads one vendor price per top commodity, unit, and month. Selling price $s$ is not in the procurement sheets. The first period initializes $s_0 = p_0 / (1 - d_0)$ with starting margin $d_0 = 0.20$. Later periods use the rolled-forward $s$ and $p$.
+
+Build the template from the top commodities:
+
+```bash
+uv run python data_work/build_price_template.py
+```
+
+This writes `data/testing/top_commodity_prices.csv` with columns `rank`, `commodity`, `commodity_name`, `unit_of_measure`, `period`, `vendor_price`, and `observation_count`.
 
 ## Setup
 
@@ -58,5 +71,11 @@ This writes one CSV per award month to `data/inbox/`, plus `data/inbox/manifest.
 
 ```bash
 uv run python data_work/top_commodities.py
+```
+
+6. Build the monthly vendor-price template for those commodities:
+
+```bash
+uv run python data_work/build_price_template.py
 ```
 

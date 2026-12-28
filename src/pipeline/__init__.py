@@ -2,6 +2,11 @@
 
 from pipeline.extract import extract_sheet
 from pipeline.load import LoadError, load_sheet, load_transformed_sheet
+from pipeline.margin import (
+    MarginError,
+    MarginPeriod,
+    roll_forward_prices,
+)
 from pipeline.schemas import (
     CommodityPrice,
     ExtractedPurchaseLine,
@@ -26,11 +31,14 @@ __all__ = [
     "ExtractResult",
     "ExtractedPurchaseLine",
     "LoadError",
+    "MarginError",
+    "MarginPeriod",
     "StagingError",
     "TransformResult",
     "extract_sheet",
     "load_sheet",
     "load_transformed_sheet",
+    "roll_forward_prices",
     "extracted_result_path",
     "read_extract_result",
     "read_transform_result",
