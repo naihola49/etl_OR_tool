@@ -14,6 +14,7 @@ from pipeline.schemas import (
     ExtractResult,
     TransformResult,
 )
+from pipeline.selling import read_selling_price, score_period
 from pipeline.staging import (
     StagingError,
     extracted_result_path,
@@ -39,6 +40,8 @@ __all__ = [
     "load_sheet",
     "load_transformed_sheet",
     "roll_forward_prices",
+    "read_selling_price",
+    "score_period",
     "extracted_result_path",
     "read_extract_result",
     "read_transform_result",

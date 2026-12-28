@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import subprocess
 import sys
 from decimal import Decimal
@@ -10,6 +11,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from pipeline.margin import initial_selling_price, next_selling_price
+from pipeline.selling import read_selling_price
 from pipeline.staging import (
     extracted_result_path,
     read_extract_result,
@@ -20,6 +23,8 @@ from pipeline.staging import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INBOX = REPO_ROOT / "data" / "inbox"
 SHEETS = ("2009-10", "2009-11")
+COMMODITY = "20811"
+UNIT = "EA"
 
 
 def _inbox_sheets_available() -> bool:
@@ -33,39 +38,102 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_cli_runs_two_inbox_sheets_through_extract_transform_and_load(
-    tmp_path: Path,
-) -> None:
-    staging_dir = tmp_path / "staging"
-    testing_dir = tmp_path / "testing"
-    database = tmp_path / "warehouse.duckdb"
-
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pipeline.cli",
-            "run",
-            "--inbox",
-            str(INBOX),
-            "--out-dir",
-            str(testing_dir),
-            "--staging-dir",
-            str(staging_dir),
-            "--database",
-            str(database),
-            "--sheet",
-            SHEETS[0],
-            "--sheet",
-            SHEETS[1],
-        ],
+def _run_cli(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "pipeline.cli", *args],
         cwd=REPO_ROOT,
         check=False,
         capture_output=True,
         text=True,
     )
 
-    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+def _write_template(path: Path, rows: list[tuple[str, str]]) -> Path:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=["commodity", "unit_of_measure", "period", "vendor_price"],
+        )
+        writer.writeheader()
+        for period, vendor_price in rows:
+            writer.writerow(
+                {
+                    "commodity": COMMODITY,
+                    "unit_of_measure": UNIT,
+                    "period": period,
+                    "vendor_price": vendor_price,
+                }
+            )
+    return path
+
+
+def test_cli_runs_two_inbox_sheets_through_etl_and_selling_decisions(
+    tmp_path: Path,
+) -> None:
+    staging_dir = tmp_path / "staging"
+    testing_dir = tmp_path / "testing"
+    database = tmp_path / "warehouse.duckdb"
+    template = tmp_path / "top_commodity_prices.csv"
+    sheet_args = ["--sheet", SHEETS[0], "--sheet", SHEETS[1]]
+
+    extract = _run_cli(
+        [
+            "extract",
+            "--inbox",
+            str(INBOX),
+            "--out-dir",
+            str(testing_dir),
+            "--staging-dir",
+            str(staging_dir),
+            *sheet_args,
+        ]
+    )
+    assert extract.returncode == 0, extract.stdout + extract.stderr
+
+    transform = _run_cli(["transform", "--staging-dir", str(staging_dir), *sheet_args])
+    assert transform.returncode == 0, transform.stdout + transform.stderr
+
+    template_rows: list[tuple[str, str]] = []
+    monthly_vendor_prices: dict[str, Decimal] = {}
+    for sheet_id in SHEETS:
+        transformed = read_transform_result(
+            transformed_result_path(staging_dir, sheet_id)
+        )
+        match = [
+            price
+            for price in transformed.prices
+            if price.commodity == COMMODITY and price.unit_of_measure == UNIT
+        ]
+        assert len(match) == 1
+        monthly_vendor_prices[sheet_id] = match[0].unit_price
+        template_rows.append((sheet_id, str(match[0].unit_price)))
+    _write_template(template, template_rows)
+
+    load = _run_cli(
+        [
+            "load",
+            "--staging-dir",
+            str(staging_dir),
+            "--database",
+            str(database),
+            *sheet_args,
+        ]
+    )
+    assert load.returncode == 0, load.stdout + load.stderr
+
+    score = _run_cli(
+        [
+            "score",
+            "--staging-dir",
+            str(staging_dir),
+            "--database",
+            str(database),
+            "--template",
+            str(template),
+            *sheet_args,
+        ]
+    )
+    assert score.returncode == 0, score.stdout + score.stderr
 
     connection = duckdb.connect(str(database), read_only=True)
     try:
@@ -76,6 +144,18 @@ def test_cli_runs_two_inbox_sheets_through_extract_transform_and_load(
             ).fetchall()
         ]
         assert loaded_sheets == list(SHEETS)
+
+        selling_rows = connection.execute(
+            """
+            SELECT period, commodity, unit_of_measure
+            FROM selling_prices
+            ORDER BY period, commodity, unit_of_measure
+            """
+        ).fetchall()
+        assert selling_rows == [
+            ("2009-10", COMMODITY, UNIT),
+            ("2009-11", COMMODITY, UNIT),
+        ]
 
         for sheet_id in SHEETS:
             extracted = read_extract_result(
@@ -129,3 +209,37 @@ def test_cli_runs_two_inbox_sheets_through_extract_transform_and_load(
             ]
     finally:
         connection.close()
+
+    october = read_selling_price(database, "2009-10", COMMODITY, UNIT)
+    november = read_selling_price(database, "2009-11", COMMODITY, UNIT)
+    assert october is not None
+    assert november is not None
+
+    october_vendor_price = monthly_vendor_prices["2009-10"]
+    november_vendor_price = monthly_vendor_prices["2009-11"]
+    expected_october_selling_price = initial_selling_price(october_vendor_price)
+    (
+        expected_november_selling_price,
+        _previous_margin,
+        _current_margin,
+        _price_changed,
+        _unprofitable,
+    ) = next_selling_price(
+        expected_october_selling_price,
+        october_vendor_price,
+        november_vendor_price,
+    )
+
+    assert october.previous_vendor_price is None
+    assert october.vendor_price == october_vendor_price
+    assert abs(october.selling_price - expected_october_selling_price) < Decimal(
+        "0.000001"
+    )
+    assert november.previous_vendor_price == october.vendor_price
+    assert abs(november.previous_selling_price - october.selling_price) < Decimal(
+        "0.000001"
+    )
+    assert november.vendor_price == november_vendor_price
+    assert abs(november.selling_price - expected_november_selling_price) < Decimal(
+        "0.000001"
+    )

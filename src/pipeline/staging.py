@@ -202,6 +202,7 @@ def _commodity_price_to_dict(price: CommodityPrice) -> dict[str, object]:
         "unit_of_measure_desc": price.unit_of_measure_desc,
         "observation_count": price.observation_count,
         "unit_price": str(price.unit_price),
+        "conversion_flagged": price.conversion_flagged,
     }
 
 
@@ -216,6 +217,7 @@ def _commodity_price_from_dict(
         unit_of_measure_desc=_optional_str(payload, "unit_of_measure_desc", source),
         observation_count=_require_int(payload, "observation_count", source),
         unit_price=_require_decimal(payload, "unit_price", source),
+        conversion_flagged=_optional_bool(payload, "conversion_flagged", source),
     )
 
 
@@ -236,6 +238,15 @@ def _require_str(payload: dict[str, object], key: str, source: Path) -> str:
     value = payload.get(key)
     if not isinstance(value, str):
         raise StagingError(f"{source} field {key} must be a string")
+    return value
+
+
+def _optional_bool(payload: dict[str, object], key: str, source: Path) -> bool:
+    if key not in payload:
+        return False
+    value = payload.get(key)
+    if not isinstance(value, bool):
+        raise StagingError(f"{source} field {key} must be a boolean")
     return value
 
 

@@ -37,7 +37,7 @@ Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-deta
 
 ## Price template
 
-The algorithm reads one vendor price per top commodity, unit, and month. Selling price $s$ is not in the procurement sheets. The first period initializes $s_0 = p_0 / (1 - d_0)$ with starting margin $d_0 = 0.20$. Later periods use the rolled-forward $s$ and $p$.
+The algorithm reads one vendor price per top commodity, unit, and month. Selling price $s$ is not in the procurement sheets. The first period initializes $s_0 = p_0 / (1 - d_0)$ from the template, with starting margin $d_0 = 0.20$. After that period is stored, later periods roll forward the persisted selling price and vendor price.
 
 Build the template from the top commodities:
 

@@ -70,6 +70,125 @@ def test_transform_keeps_each_unit_separate() -> None:
     ]
 
 
+def test_transform_converts_fabricated_pack_units_and_flags_them() -> None:
+    result = transform_sheet(
+        "2009-10",
+        (
+            _line(commodity="20811", unit="EA", price="10"),
+            _line(
+                commodity="20811",
+                unit="UNIT",
+                unit_desc="Unit",
+                price="12",
+                row_number=3,
+            ),
+            _line(
+                commodity="20811",
+                unit="PK",
+                unit_desc="Pack",
+                price="100",
+                row_number=4,
+            ),
+        ),
+    )
+
+    assert result.excluded_count == 0
+    assert len(result.prices) == 1
+    price = result.prices[0]
+    assert price.unit_of_measure == "EA"
+    assert price.observation_count == 3
+    assert price.unit_price == Decimal("10")
+    assert price.conversion_flagged is True
+
+
+def test_transform_converts_mass_units_to_tons() -> None:
+    result = transform_sheet(
+        "2009-10",
+        (
+            _line(
+                commodity="75077",
+                unit="TON",
+                unit_desc="Ton",
+                price="20",
+            ),
+            _line(
+                commodity="75077",
+                quantity="2000",
+                unit="LB",
+                unit_desc="Pound",
+                price="0.01",
+                row_number=3,
+            ),
+            _line(
+                commodity="75077",
+                unit="SACK",
+                unit_desc="sack",
+                price="0.94",
+                row_number=4,
+            ),
+        ),
+    )
+
+    assert len(result.prices) == 1
+    price = result.prices[0]
+    assert price.unit_of_measure == "TON"
+    assert price.observation_count == 3
+    assert price.unit_price == Decimal("20")
+    assert price.conversion_flagged is True
+
+
+def test_transform_converts_leftover_units_onto_the_commodity_standard() -> None:
+    result = transform_sheet(
+        "2009-10",
+        (
+            _line(
+                commodity="75077",
+                unit="TON",
+                unit_desc="Ton",
+                price="10.50",
+            ),
+            _line(
+                commodity="75077",
+                quantity="2",
+                unit="CUYD",
+                unit_desc="Cubic Yard",
+                price="40.00",
+                row_number=3,
+            ),
+            _line(
+                commodity="20811",
+                unit="DOL",
+                unit_desc="Dollar",
+                price="6800",
+                row_number=4,
+            ),
+            _line(commodity="20811", unit="EA", price="12", row_number=5),
+            _line(
+                commodity="72582",
+                quantity="20",
+                unit="FT",
+                unit_desc="Foot",
+                price="5",
+                row_number=6,
+            ),
+        ),
+    )
+
+    software, radio, sand = result.prices
+    converted_cuyd_price = Decimal("40.00") / Decimal("1.4")
+    assert [
+        (price.commodity, price.unit_of_measure, price.conversion_flagged)
+        for price in result.prices
+    ] == [
+        ("20811", "EA", True),
+        ("72582", "EA", True),
+        ("75077", "TON", True),
+    ]
+    assert software.unit_price == Decimal("3406")
+    assert radio.unit_price == Decimal("50")
+    assert sand.unit_price == (Decimal("10.50") + converted_cuyd_price) / 2
+
+
 def test_transform_excludes_unpriced_rows_and_other_commodities() -> None:
     result = transform_sheet(
         "2009-10",

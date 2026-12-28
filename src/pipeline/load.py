@@ -42,8 +42,9 @@ def load_sheet(database: str | Path, result: TransformResult) -> None:
                 """
                 INSERT INTO commodity_prices (
                     sheet_id, period, commodity, unit_of_measure,
-                    unit_of_measure_desc, observation_count, unit_price
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    unit_of_measure_desc, observation_count, unit_price,
+                    conversion_flagged
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [_price_row(price) for price in result.prices],
             )
@@ -97,10 +98,13 @@ def _ensure_schema(connection: duckdb.DuckDBPyConnection) -> None:
             unit_of_measure_desc VARCHAR,
             observation_count INTEGER NOT NULL,
             unit_price DECIMAL(18, 6) NOT NULL,
+            conversion_flagged BOOLEAN NOT NULL,
             PRIMARY KEY (sheet_id, period, commodity, unit_of_measure)
         )
         """
     )
+    _ensure_conversion_flagged_column(connection)
+    _ensure_unit_price_decimal(connection)
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS sheet_loads (
@@ -122,4 +126,38 @@ def _price_row(price: CommodityPrice) -> tuple[object, ...]:
         price.unit_of_measure_desc,
         price.observation_count,
         price.unit_price,
+        price.conversion_flagged,
     )
+
+
+def _ensure_unit_price_decimal(connection: duckdb.DuckDBPyConnection) -> None:
+    row = connection.execute(
+        """
+        SELECT data_type
+        FROM information_schema.columns
+        WHERE table_name = 'commodity_prices' AND column_name = 'unit_price'
+        """
+    ).fetchone()
+    if row is not None and not str(row[0]).upper().startswith("DECIMAL"):
+        connection.execute(
+            """
+            ALTER TABLE commodity_prices
+            ALTER COLUMN unit_price TYPE DECIMAL(18, 6)
+            """
+        )
+
+
+def _ensure_conversion_flagged_column(
+    connection: duckdb.DuckDBPyConnection,
+) -> None:
+    columns = {
+        str(row[0])
+        for row in connection.execute("DESCRIBE commodity_prices").fetchall()
+    }
+    if "conversion_flagged" not in columns:
+        connection.execute(
+            """
+            ALTER TABLE commodity_prices
+            ADD COLUMN conversion_flagged BOOLEAN DEFAULT FALSE
+            """
+        )

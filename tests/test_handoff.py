@@ -131,7 +131,9 @@ def test_extract_rejects_do_not_enter_transform(write_sheet, make_row) -> None:
     assert transformed.prices[0].unit_price == Decimal("15.00")
 
 
-def test_extract_units_stay_separate_through_transform(write_sheet, make_row) -> None:
+def test_extract_keeps_source_units_and_transform_converts_leftovers(
+    write_sheet, make_row
+) -> None:
     source = write_sheet(
         [
             make_row(
@@ -156,13 +158,18 @@ def test_extract_units_stay_separate_through_transform(write_sheet, make_row) ->
 
     extracted = extract_sheet(source, sheet_id="2009-10")
     transformed = transform_sheet(extracted.sheet_id, extracted.records)
+    converted_cuyd_price = Decimal("40.00") / Decimal("1.4")
 
-    assert [
-        (price.unit_of_measure, price.unit_price) for price in transformed.prices
-    ] == [
-        ("CUYD", Decimal("40.00")),
-        ("TON", Decimal("10.50")),
-    ]
+    assert [record.unit_of_measure for record in extracted.records] == ["TON", "CUYD"]
+    assert extracted.records[1].unit_price == Decimal("40.00")
+    assert len(transformed.prices) == 1
+    assert transformed.prices[0].unit_of_measure == "TON"
+    assert transformed.prices[0].observation_count == 2
+    assert transformed.prices[0].conversion_flagged is True
+    assert (
+        transformed.prices[0].unit_price
+        == (Decimal("10.50") + converted_cuyd_price) / 2
+    )
 
 
 def test_parsed_extract_values_are_the_values_transform_prices(

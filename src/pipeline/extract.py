@@ -1,7 +1,7 @@
 """Extract one purchase sheet into the transform input contract.
 
-Callers pass a CSV path and a sheet id. Quantity standardization and
-price logic belong later.
+Callers pass a CSV path and a sheet id. Extract keeps the source quantity,
+unit, and price. Unit conversion and price logic belong later.
 """
 
 from __future__ import annotations
