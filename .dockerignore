@@ -5,7 +5,12 @@
 .ruff_cache
 __pycache__
 *.egg-info
+**/*.egg-info
+src/*.egg-info
 dist
 build
 data
+logs
+config
+plugins
 .DS_Store

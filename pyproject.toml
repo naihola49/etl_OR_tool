@@ -33,9 +33,12 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.ty.src]
+exclude = ["dags"]
+
 [tool.ruff]
 target-version = "py311"
-src = ["src", "data_work", "tests"]
+src = ["src", "data_work", "tests", "dags"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
