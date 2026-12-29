@@ -1,12 +1,19 @@
 # ETL and OR tool
 
-Building ETL system and operations tool to detect margin erosion based on changed vendor pricing. I pulled a commodities prices dataset from kaggle and have chunked it by month to simulate sheet arrivals. This readme contains the mathematical logic as well as system design
+Building ETL system and operations tool to detect margin erosion based on changed vendor pricing. I pulled a commodities prices dataset from data.gov and have chunked it by month to simulate sheet arrivals. This readme contains the mathematical logic as well as system design
 
 The goal of this package is to keep profit margins above a set lower bound subject to changing prices. Some needed steps (assuming ETL has been completed):
 
 ## Data:
 
 Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-detail-for-commodity-goods-procurements
+
+Two extract sheets are included for quick testing:
+
+- `data/testing/2009-10.csv`
+- `data/testing/2009-11.csv`
+
+These are extract-stage outputs for October and November 2009. The rest of `data/` stays local.
 
 ## Notation
 
@@ -49,7 +56,7 @@ This writes `data/testing/top_commodity_prices.csv` with columns `rank`, `commod
 
 ## Setup
 
-Run these commands from the repository root. `data/` is local and is not stored in git.
+Run these commands from the repository root. Most of `data/` is local. The two extract sheets in `data/testing/` are stored in git for quick testing.
 
 1. Install dependencies:
 
