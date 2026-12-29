@@ -8,6 +8,13 @@ The goal of this package is to keep profit margins above a set lower bound subje
 
 Pulled from: https://catalog.data.gov/dataset/purchase-order-quantity-price-detail-for-commodity-goods-procurements
 
+Two extract sheets are included for quick testing:
+
+- `data/testing/2009-10.csv`
+- `data/testing/2009-11.csv`
+
+These are extract-stage outputs for October and November 2009. The rest of `data/` stays local.
+
 ## Notation
 
 - $i$: current, $i$th period, used as time index
@@ -49,7 +56,7 @@ This writes `data/testing/top_commodity_prices.csv` with columns `rank`, `commod
 
 ## Setup
 
-Run these commands from the repository root. `data/` is local and is not stored in git.
+Run these commands from the repository root. Most of `data/` is local. The two extract sheets in `data/testing/` are stored in git for quick testing.
 
 1. Install dependencies:
 

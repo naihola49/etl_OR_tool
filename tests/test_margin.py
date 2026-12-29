@@ -9,8 +9,10 @@ import pytest
 
 from pipeline.extract import extract_sheet
 from pipeline.margin import (
+    DEFAULT_MIN_MARGIN,
     MarginError,
     initial_selling_price,
+    next_selling_price,
     roll_forward_prices,
 )
 from pipeline.schemas import CommodityPrice
@@ -73,6 +75,74 @@ def test_roll_forward_rejects_mixed_units() -> None:
 
 def test_initial_selling_price_uses_starting_margin() -> None:
     assert initial_selling_price(Decimal("10"), Decimal("0.20")) == Decimal("12.5")
+
+
+def test_unprofitable_flag_when_current_margin_is_at_or_below_minimum() -> None:
+    # October: p0 = 10, s0 = 12.5, d0 = 0.20. d_min = 0.10.
+    previous_selling_price = Decimal("12.5")
+    previous_vendor_price = Decimal("10")
+
+    # p1 = 12: d1 = (12.5 - 12) / 12.5 = 0.04. 0.04 <= 0.10, so flag.
+    # d1 < d0, so s1 = 12 / (1 - 0.20) = 15.
+    selling_price, previous_margin, current_margin, price_changed, unprofitable = (
+        next_selling_price(
+            previous_selling_price,
+            previous_vendor_price,
+            Decimal("12"),
+        )
+    )
+    assert previous_margin == Decimal("0.20")
+    assert current_margin == Decimal("0.04")
+    assert current_margin <= DEFAULT_MIN_MARGIN
+    assert unprofitable is True
+    assert price_changed is True
+    assert selling_price == Decimal("15")
+
+    # p1 = 11.25: d1 = (12.5 - 11.25) / 12.5 = 0.10. Boundary is unprofitable.
+    (
+        _selling_price,
+        _previous_margin,
+        boundary_margin,
+        _price_changed,
+        boundary_unprofitable,
+    ) = next_selling_price(
+        previous_selling_price,
+        previous_vendor_price,
+        Decimal("11.25"),
+    )
+    assert boundary_margin == Decimal("0.10")
+    assert boundary_unprofitable is True
+
+    # p1 = 11: d1 = (12.5 - 11) / 12.5 = 0.12. Margin eroded, still above d_min.
+    (
+        recovered_selling_price,
+        _previous_margin,
+        eroded_margin,
+        eroded_price_changed,
+        eroded_unprofitable,
+    ) = next_selling_price(
+        previous_selling_price,
+        previous_vendor_price,
+        Decimal("11"),
+    )
+    assert eroded_margin == Decimal("0.12")
+    assert eroded_unprofitable is False
+    assert eroded_price_changed is True
+    assert recovered_selling_price == Decimal("13.75")
+
+    history = roll_forward_prices(
+        (
+            _price("2009-10", "10"),
+            _price("2009-11", "12"),
+            _price("2009-12", "12"),
+        )
+    )
+    assert history[0].unprofitable is False
+    assert history[1].unprofitable is True
+    assert history[1].current_margin == Decimal("0.04")
+    # After November restores s to 15, December d = (15 - 12) / 15 = 0.20.
+    assert history[2].unprofitable is False
+    assert history[2].current_margin == Decimal("0.20")
 
 
 @pytest.mark.skipif(
