@@ -1,8 +1,8 @@
 """Persist stage results as JSON so the next stage can run in another process.
 
-Extract and transform stay in-memory. Callers write those results here and
-read them back later. Decimal values are stored as strings so prices do not
-become JSON floats.
+Extract and transform stay in-memory. Callers write those results to MinIO
+and read them back later. Local JSON helpers remain for contract tests.
+Decimal values are stored as strings so prices do not become JSON floats.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from pipeline.object_store import ObjectStore, ObjectStoreError
 from pipeline.schemas import (
     CommodityPrice,
     ExtractedPurchaseLine,
@@ -54,6 +55,46 @@ def read_transform_result(source: str | Path) -> TransformResult:
     return _transform_result_from_dict(payload, Path(source))
 
 
+def extracted_object_key(sheet_id: str) -> str:
+    return f"{EXTRACTED_DIRNAME}/{_safe_sheet_id(sheet_id)}.json"
+
+
+def transformed_object_key(sheet_id: str) -> str:
+    return f"{TRANSFORMED_DIRNAME}/{_safe_sheet_id(sheet_id)}.json"
+
+
+def write_extract_result_to_store(store: ObjectStore, result: ExtractResult) -> str:
+    key = extracted_object_key(result.sheet_id)
+    _put_json(store, key, _extract_result_to_dict(result))
+    return key
+
+
+def read_extract_result_from_store(store: ObjectStore, sheet_id: str) -> ExtractResult:
+    key = extracted_object_key(sheet_id)
+    return _extract_result_from_dict(_get_json(store, key), Path(key))
+
+
+def write_transform_result_to_store(store: ObjectStore, result: TransformResult) -> str:
+    key = transformed_object_key(result.sheet_id)
+    _put_json(store, key, _transform_result_to_dict(result))
+    return key
+
+
+def read_transform_result_from_store(
+    store: ObjectStore, sheet_id: str
+) -> TransformResult:
+    key = transformed_object_key(sheet_id)
+    return _transform_result_from_dict(_get_json(store, key), Path(key))
+
+
+def list_extracted_sheet_ids(store: ObjectStore) -> list[str]:
+    return _sheet_ids_from_keys(store.list_keys(f"{EXTRACTED_DIRNAME}/"))
+
+
+def list_transformed_sheet_ids(store: ObjectStore) -> list[str]:
+    return _sheet_ids_from_keys(store.list_keys(f"{TRANSFORMED_DIRNAME}/"))
+
+
 def _safe_sheet_id(sheet_id: str) -> str:
     cleaned = sheet_id.strip()
     if not cleaned or Path(cleaned).name != cleaned:
@@ -82,6 +123,33 @@ def _read_json(source: Path) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise StagingError(f"{source} must contain a JSON object")
     return payload
+
+
+def _put_json(store: ObjectStore, key: str, payload: dict[str, object]) -> None:
+    store.put_bytes(key, (json.dumps(payload, indent=2) + "\n").encode("utf-8"))
+
+
+def _get_json(store: ObjectStore, key: str) -> dict[str, object]:
+    try:
+        raw = store.get_bytes(key)
+    except ObjectStoreError as exc:
+        raise StagingError(str(exc)) from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise StagingError(f"{key} is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise StagingError(f"{key} must contain a JSON object")
+    return payload
+
+
+def _sheet_ids_from_keys(keys: list[str]) -> list[str]:
+    sheet_ids: list[str] = []
+    for key in keys:
+        name = key.rsplit("/", 1)[-1]
+        if name.endswith(".json"):
+            sheet_ids.append(name[: -len(".json")])
+    return sorted(sheet_ids)
 
 
 def _extract_result_to_dict(result: ExtractResult) -> dict[str, object]:

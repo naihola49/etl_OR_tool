@@ -9,6 +9,7 @@ description = "ETL platform and operations tool for detecting vendor-price margi
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "boto3>=1.45.10",
     "duckdb>=2.0.1",
     "fastapi>=0.115",
     "pandas>=3.1.2",
