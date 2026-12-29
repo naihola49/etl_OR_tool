@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 import pytest
 
 from pipeline.margin import initial_selling_price, next_selling_price
+from pipeline.object_store import MinioObjectStore, MinioSettings, minio_available
 from pipeline.selling import read_selling_price
 from pipeline.staging import (
-    extracted_result_path,
-    read_extract_result,
-    read_transform_result,
-    transformed_result_path,
+    read_extract_result_from_store,
+    read_transform_result_from_store,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,19 +33,23 @@ def _inbox_sheets_available() -> bool:
 
 
 pytest.importorskip("pipeline.cli")
-pytestmark = pytest.mark.skipif(
-    not _inbox_sheets_available(),
-    reason="data/inbox sheets 2009-10 and 2009-11 are required",
-)
+pytestmark = [
+    pytest.mark.skipif(
+        not _inbox_sheets_available(),
+        reason="data/inbox sheets 2009-10 and 2009-11 are required",
+    ),
+    pytest.mark.skipif(not minio_available(), reason="MinIO is not running"),
+]
 
 
-def _run_cli(args: list[str]) -> subprocess.CompletedProcess[str]:
+def _run_cli(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "pipeline.cli", *args],
         cwd=REPO_ROOT,
         check=False,
         capture_output=True,
         text=True,
+        env=env,
     )
 
 
@@ -70,11 +75,23 @@ def _write_template(path: Path, rows: list[tuple[str, str]]) -> Path:
 def test_cli_runs_two_inbox_sheets_through_etl_and_selling_decisions(
     tmp_path: Path,
 ) -> None:
-    staging_dir = tmp_path / "staging"
     testing_dir = tmp_path / "testing"
     database = tmp_path / "warehouse.duckdb"
     template = tmp_path / "top_commodity_prices.csv"
     sheet_args = ["--sheet", SHEETS[0], "--sheet", SHEETS[1]]
+    settings = MinioSettings.from_env()
+    bucket = f"etl-e2e-{uuid4().hex}"
+    env = os.environ.copy()
+    env["MINIO_BUCKET"] = bucket
+    store = MinioObjectStore(
+        MinioSettings(
+            endpoint_url=settings.endpoint_url,
+            access_key=settings.access_key,
+            secret_key=settings.secret_key,
+            bucket=bucket,
+            region=settings.region,
+        )
+    )
 
     extract = _run_cli(
         [
@@ -83,22 +100,19 @@ def test_cli_runs_two_inbox_sheets_through_etl_and_selling_decisions(
             str(INBOX),
             "--out-dir",
             str(testing_dir),
-            "--staging-dir",
-            str(staging_dir),
             *sheet_args,
-        ]
+        ],
+        env,
     )
     assert extract.returncode == 0, extract.stdout + extract.stderr
 
-    transform = _run_cli(["transform", "--staging-dir", str(staging_dir), *sheet_args])
+    transform = _run_cli(["transform", *sheet_args], env)
     assert transform.returncode == 0, transform.stdout + transform.stderr
 
     template_rows: list[tuple[str, str]] = []
     monthly_vendor_prices: dict[str, Decimal] = {}
     for sheet_id in SHEETS:
-        transformed = read_transform_result(
-            transformed_result_path(staging_dir, sheet_id)
-        )
+        transformed = read_transform_result_from_store(store, sheet_id)
         match = [
             price
             for price in transformed.prices
@@ -112,26 +126,24 @@ def test_cli_runs_two_inbox_sheets_through_etl_and_selling_decisions(
     load = _run_cli(
         [
             "load",
-            "--staging-dir",
-            str(staging_dir),
             "--database",
             str(database),
             *sheet_args,
-        ]
+        ],
+        env,
     )
     assert load.returncode == 0, load.stdout + load.stderr
 
     score = _run_cli(
         [
             "score",
-            "--staging-dir",
-            str(staging_dir),
             "--database",
             str(database),
             "--template",
             str(template),
             *sheet_args,
-        ]
+        ],
+        env,
     )
     assert score.returncode == 0, score.stdout + score.stderr
 
@@ -158,12 +170,8 @@ def test_cli_runs_two_inbox_sheets_through_etl_and_selling_decisions(
         ]
 
         for sheet_id in SHEETS:
-            extracted = read_extract_result(
-                extracted_result_path(staging_dir, sheet_id)
-            )
-            transformed = read_transform_result(
-                transformed_result_path(staging_dir, sheet_id)
-            )
+            extracted = read_extract_result_from_store(store, sheet_id)
+            transformed = read_transform_result_from_store(store, sheet_id)
             load_row = connection.execute(
                 """
                 SELECT price_count, excluded_count

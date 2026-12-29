@@ -8,6 +8,7 @@ transaction so a retry does not duplicate rows.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
@@ -73,6 +74,70 @@ def load_transformed_sheet(database: str | Path, source: str | Path) -> Transfor
     result = read_transform_result(source)
     load_sheet(database, result)
     return result
+
+
+def list_loaded_sheet_ids(database: str | Path) -> list[str]:
+    database_path = Path(database)
+    if not database_path.is_file():
+        return []
+
+    connection = duckdb.connect(str(database_path), read_only=True)
+    try:
+        rows = connection.execute(
+            "SELECT sheet_id FROM sheet_loads ORDER BY sheet_id"
+        ).fetchall()
+    finally:
+        connection.close()
+    return [str(sheet_id) for (sheet_id,) in rows]
+
+
+def read_loaded_prices(
+    database: str | Path, sheet_id: str
+) -> tuple[CommodityPrice, ...]:
+    database_path = Path(database)
+    if not database_path.is_file():
+        raise LoadError(f"Warehouse not found: {database_path}")
+
+    connection = duckdb.connect(str(database_path), read_only=True)
+    try:
+        rows = connection.execute(
+            """
+            SELECT sheet_id, period, commodity, unit_of_measure,
+                   unit_of_measure_desc, observation_count, unit_price,
+                   conversion_flagged
+            FROM commodity_prices
+            WHERE sheet_id = ?
+            ORDER BY period, commodity, unit_of_measure
+            """,
+            [sheet_id],
+        ).fetchall()
+    finally:
+        connection.close()
+
+    return tuple(
+        CommodityPrice(
+            sheet_id=str(row_sheet_id),
+            period=str(period),
+            commodity=str(commodity),
+            unit_of_measure=str(unit_of_measure),
+            unit_of_measure_desc=(
+                None if unit_of_measure_desc is None else str(unit_of_measure_desc)
+            ),
+            observation_count=int(observation_count),
+            unit_price=Decimal(str(unit_price)),
+            conversion_flagged=bool(conversion_flagged),
+        )
+        for (
+            row_sheet_id,
+            period,
+            commodity,
+            unit_of_measure,
+            unit_of_measure_desc,
+            observation_count,
+            unit_price,
+            conversion_flagged,
+        ) in rows
+    )
 
 
 def _validate_result(result: TransformResult) -> None:

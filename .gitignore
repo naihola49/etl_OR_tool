@@ -10,6 +10,7 @@ dist/
 build/
 .pytest_cache/
 .ruff_cache/
-
-# for local dev
-src/pipeline/cli.py
+logs/
+config/
+plugins/
+.env

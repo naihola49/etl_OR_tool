@@ -9,6 +9,7 @@ description = "ETL platform and operations tool for detecting vendor-price margi
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "boto3>=1.45.10",
     "duckdb>=2.0.1",
     "fastapi>=0.115",
     "pandas>=3.1.2",
@@ -32,9 +33,12 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.ty.src]
+exclude = ["dags"]
+
 [tool.ruff]
 target-version = "py311"
-src = ["src", "data_work", "tests"]
+src = ["src", "data_work", "tests", "dags"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
