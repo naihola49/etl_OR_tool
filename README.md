@@ -49,7 +49,7 @@ This writes `data/testing/top_commodity_prices.csv` with columns `rank`, `commod
 
 ## Setup
 
-Run these commands from the repository root.
+Run these commands from the repository root. `data/` is local and is not stored in git.
 
 1. Install dependencies:
 
@@ -78,4 +78,28 @@ uv run python data_work/top_commodities.py
 ```bash
 uv run python data_work/build_price_template.py
 ```
+
+This writes `data/testing/top_commodity_prices.csv`.
+
+7. Create a local `.env` file:
+
+```bash
+AIRFLOW_UID=50000
+FERNET_KEY=
+AIRFLOW_IMAGE_NAME=etl_prac-airflow:latest
+```
+
+8. Start the stack:
+
+```bash
+docker compose up --build
+```
+
+Airflow is at http://localhost:8080 with login `airflow` / `airflow`. Trigger `commodity_price_etl` from the UI, or run:
+
+```bash
+docker compose exec airflow-apiserver airflow dags trigger commodity_price_etl --conf '{"sheet_ids":["2009-10","2009-11"]}'
+```
+
+Leave `sheet_ids` empty to process every CSV in `data/inbox/`. Stop the stack with `docker compose down`.
 
